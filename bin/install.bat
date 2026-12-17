@@ -24,7 +24,7 @@
 :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 
 :: Install from a checkout:    bin\install.bat [OPTION]...
-:: Install without a checkout: irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex
+:: Install without a checkout: powershell -c "irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex"
 :: (install.ps1 saves this file to %TEMP% and runs it: cmd cannot run a batch file from a pipe)
 
 setlocal

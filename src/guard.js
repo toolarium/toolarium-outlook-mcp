@@ -31,13 +31,15 @@ const READ_ACTION = /^(Get|Find|Search|Resolve|Expand|Load|Sync|Is|Has|Subscribe
 // e.g. "GetUserSettings" or "ResolveAddress" stay reads.
 const CHANGE = new Set(['Mark', 'Set', 'Update', 'Create', 'Delete', 'Remove', 'Send', 'Move', 'Copy', 'Apply', 'Save',
   'Add', 'Accept', 'Decline', 'Respond', 'Flag', 'Archive', 'Empty', 'Upload', 'Post', 'Change', 'Modify', 'Clear',
-  'Put', 'Patch', 'Edit', 'Insert', 'Purge', 'Restore', 'Snooze', 'Pin', 'Unpin', 'Dismiss', 'Forward', 'Reply',
+  'Put', 'Patch', 'Edit', 'Insert', 'Purge', 'Restore', 'Snooze', 'Pin', 'Unpin', 'Dismiss',
   'Cancel', 'Propose', 'Block', 'Unblock', 'Ignore', 'Import', 'Export', 'Share', 'Unshare', 'Enable', 'Disable']);
 const words = (action) => action.match(/[A-Z][a-z]*/g) || [];
 
 // Other requests that only read, although they are POST
 const READ_PATHS = [
-  /^\/owa\/(\d+\/)?(startupdata|sessiondata)\.ashx$/i,
+  /^\/owa\/([^/]+\/)?(startupdata|sessiondata|userbootsettings)\.ashx$/i,
+  // the channel that tells about new mails; without it Outlook polls and never settles
+  /^\/owa\/notificationchannel(\/negotiate)?$/i,
   /^\/search\/api\/v\d+\/(query|suggestions|init)$/i,
 ];
 
@@ -55,6 +57,7 @@ export function isWriteRequest({ url, method, headers = {}, body = '', navigatio
     return !READ_ACTION.test(action) || words(action).some((w) => CHANGE.has(w));
   }
   if (/graphql|\/gql/i.test(u.pathname)) return !isGraphQLRead(body);
+  if (/\/\$batch$/.test(u.pathname)) return !isBatchRead(body);
   return !READ_PATHS.some((p) => p.test(u.pathname));
 }
 
@@ -65,6 +68,14 @@ function isGraphQLRead(body) {
   const operations = Array.isArray(request) ? request : [request];
   return operations.length > 0 && operations.every((op) =>
     typeof op?.query === 'string' && /^\s*(query\b|\{)/.test(stripComments(op.query)) && !/\bmutation\b/i.test(op.query));
+}
+
+/** A JSON batch of REST requests reads if every request in it is a GET. */
+function isBatchRead(body) {
+  let batch;
+  try { batch = JSON.parse(body || ''); } catch { return false; }
+  const requests = Array.isArray(batch?.requests) ? batch.requests : [];
+  return requests.length > 0 && requests.every((r) => String(r?.method).toUpperCase() === 'GET');
 }
 
 const stripComments = (query) => query.replace(/#[^\n]*/g, '');

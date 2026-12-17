@@ -28,6 +28,27 @@
 
 ARCHIVE_URL="${OUTLOOK_MCP_ARCHIVE_URL:-https://github.com/toolarium/toolarium-outlook-mcp/archive/refs/heads/master.tar.gz}"
 
+# The path of a file with its symbolic links resolved; readlink -f is missing before macOS 12.3
+resolve() {
+    local file="$1" link
+    while [ -L "$file" ]; do
+        link="$(readlink "$file")"
+        case "$link" in /*) file="$link" ;; *) file="$(dirname "$file")/$link" ;; esac
+    done
+    echo "$(cd "$(dirname "$file")" && pwd)/$(basename "$file")"
+}
+
+# Whether a browser that the server can use is installed
+has_browser() {
+    [ -n "${OUTLOOK_BROWSER:-}" ] && return 0
+    local path
+    for path in /opt/google/chrome/chrome /opt/microsoft/msedge/msedge /usr/bin/chromium \
+        "/Applications/Microsoft Edge.app" "/Applications/Google Chrome.app"; do
+        [ -e "$path" ] && return 0
+    done
+    return 1
+}
+
 help() {
     cat <<EOF
 install.sh - Installs the Outlook MCP server. Can be repeated, e.g. after an update.
@@ -89,8 +110,8 @@ main() {
     fi
 
     source="${BASH_SOURCE[0]:-}"
-    if [ -n "$source" ] && [ -f "$source" ] && [ -f "$(dirname "$(readlink -f "$source")")/../src/index.js" ]; then
-        project="$(cd "$(dirname "$(readlink -f "$source")")/.." && pwd)"
+    if [ -n "$source" ] && [ -f "$source" ] && [ -f "$(dirname "$(resolve "$source")")/../src/index.js" ]; then
+        project="$(cd "$(dirname "$(resolve "$source")")/.." && pwd)"
     else
         project="${OUTLOOK_MCP_HOME:-$HOME/.local/share/toolarium-outlook-mcp/app}"
         download "$project"
@@ -102,8 +123,8 @@ main() {
     chmod +x "$server" "$project/bin/install.sh"
 
     if [ "$login" = true ]; then
-        if [ -z "${OUTLOOK_BROWSER:-}" ] && [ ! -e /opt/google/chrome/chrome ] && [ ! -e /opt/microsoft/msedge/msedge ] && [ ! -e /usr/bin/chromium ]; then
-            fail "No browser found. Install Google Chrome, Microsoft Edge or Chromium (not the snap package), or set OUTLOOK_BROWSER."
+        if ! has_browser; then
+            fail "No browser found. Install Microsoft Edge or Google Chrome (on Linux also Chromium, not the snap package), or set OUTLOOK_BROWSER."
         fi
         echo ".: Sign in to Outlook..."
         "$server" login || echo ".: WARNING: Not signed in. Repeat it with: $server login" >&2

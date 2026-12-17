@@ -26,6 +26,9 @@ const env = process.env;
 
 /** A Playwright channel ("msedge", "chrome") or the path of a Chromium-based browser. */
 function defaultBrowser() {
+  if (process.platform === 'darwin') {
+    return fs.existsSync('/Applications/Microsoft Edge.app') || !fs.existsSync('/Applications/Google Chrome.app') ? 'msedge' : 'chrome';
+  }
   if (process.platform !== 'linux') return 'msedge';
   if (fs.existsSync('/opt/google/chrome/chrome')) return 'chrome';
   if (fs.existsSync('/opt/microsoft/msedge/msedge')) return 'msedge';

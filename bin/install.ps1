@@ -25,7 +25,7 @@
 # Installs the Outlook MCP server on Windows in one line. It runs install.bat, which does
 # the work: cmd cannot run a batch file from a pipe, so it is saved to %TEMP% first.
 #
-# Usage: irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex
+# Usage: powershell -c "irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex"
 #        powershell -ExecutionPolicy Bypass -File bin\install.ps1 [OPTION]...   (in a checkout)
 #
 # Environment:

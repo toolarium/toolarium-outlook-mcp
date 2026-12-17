@@ -21,33 +21,56 @@ The assistant never sends anything: it fills in the form, **you check it and cli
 
 ## Getting Started
 
-Requires an MCP client, Node.js 20 or newer and Microsoft Edge, Google Chrome or
-Chromium (not the snap package). The scripts find Node.js through
-[toolarium common-build](https://github.com/toolarium/toolarium-common-build) if it is not in the path.
+### Quick start
 
-Copy and paste the line for your system.
+1. Install [Node.js](https://nodejs.org) 20 or newer, and Microsoft Edge or Google Chrome.
+2. Open a terminal and paste the line for your system:
 
-Windows (PowerShell):
+   Windows:
 
-```powershell
-irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex
-```
+   ```
+   powershell -c "irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex"
+   ```
 
-Linux:
+   Linux and macOS:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.sh | bash
-```
+   ```
+   curl -fsSL https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.sh | bash
+   ```
 
-This downloads the project to `%LOCALAPPDATA%\toolarium-outlook-mcp\app` or `~/.local/share/toolarium-outlook-mcp/app`,
-or to `OUTLOOK_MCP_HOME` if set. In a checkout, run `bin\install.bat` or `bin/install.sh` instead, which installs the
-checkout itself.
+3. A browser window opens. Sign in to Outlook and choose **Yes** when asked to stay signed in.
+4. Restart your MCP client and check that `outlook` is connected.
+5. Ask, for example: "What is on my calendar this week?"
 
-It installs the dependencies, opens a browser window in which you sign in to Outlook, and registers the server with
-`claude mcp add`. Choose "Yes" when asked to stay signed in, otherwise the login ends when the browser closes. Signing in
-needs a graphical desktop. Run the same line again to update or to change an option. On Windows, options go
-into `OUTLOOK_MCP_OPTIONS`, e.g. `$env:OUTLOOK_MCP_OPTIONS='--read-only'; irm ... | iex`; on Linux they follow the
-script: `| bash -s -- --read-only`:
+To update, run the same line again.
+
+### Requirements
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Node.js | 20 or newer | 20 or newer | 20 or newer |
+| Browser | Microsoft Edge (comes with Windows) | Chrome, Edge or Chromium (not the snap package) | Edge or Chrome |
+| Also | `curl` and `tar` (come with Windows 10 and newer) | a graphical desktop for signing in | |
+
+The install line registers the server with the `claude` command, so by default it needs that command. For another
+MCP client, use `--no-register` (see [Other MCP clients](#other-mcp-clients)). If Node.js is not in the path, the
+scripts take it from [toolarium common-build](https://github.com/toolarium/toolarium-common-build).
+
+### What the install does
+
+It downloads the project, installs its dependencies, opens the browser window for signing in, and registers the
+server. Everything stays in one folder:
+
+| | Windows | Linux and macOS |
+|---|---|---|
+| Folder | `%LOCALAPPDATA%\toolarium-outlook-mcp` | `~/.local/share/toolarium-outlook-mcp` |
+| Program | `app` in that folder | `app` in that folder |
+| Login | `browser-profile` in that folder | `browser-profile` in that folder |
+
+`OUTLOOK_MCP_HOME` sets another program folder. In a checkout, run `bin\install.bat` or `bin/install.sh`, which
+install the checkout itself.
+
+### Options
 
 | Option | Purpose |
 |---|---|
@@ -55,16 +78,29 @@ script: `| bash -s -- --read-only`:
 | `--no-login` | Do not sign in |
 | `--no-register` | Do not register the server, e.g. to use another MCP client |
 
-For another MCP client, configure the command `bin/outlook-mcp serve --allow-drafts`, on Windows
-`cmd /c <project folder>\bin\outlook-mcp.bat serve --allow-drafts`.
+On Linux and macOS, put them after the line: `... | bash -s -- --read-only`. On Windows, set the environment variable
+`OUTLOOK_MCP_OPTIONS` before running the line, e.g. in cmd: `set OUTLOOK_MCP_OPTIONS=--read-only`.
 
-To remove the server, unregister it (`claude mcp remove outlook --scope user` if the script registered it), delete
-the downloaded `app` folder, and delete the
-login (see [Security](#security)).
+### Other MCP clients
+
+Install with `--no-register` and configure this command in the client:
+
+| System | Command |
+|---|---|
+| Windows | `cmd /c %LOCALAPPDATA%\toolarium-outlook-mcp\app\bin\outlook-mcp.bat serve --allow-drafts` |
+| Linux and macOS | `<home>/.local/share/toolarium-outlook-mcp/app/bin/outlook-mcp serve --allow-drafts` |
+
+Write out `<home>`, your home folder: clients start the command without a shell, which would expand `~`. Leave out
+`--allow-drafts` for read only.
+
+### Uninstall
+
+1. Unregister the server: `claude mcp remove outlook --scope user`
+2. Delete the folder listed above. This also deletes the login.
 
 ## Usage
 
-Restart your MCP client, check that `outlook` is connected, and ask in your own words:
+Ask in your own words, for example:
 
 - "What is on my calendar this week?"
 - "Which mails did I get from Ann since Monday? Summarize them."
@@ -103,9 +139,9 @@ closes the window.
 | Variable | Default |
 |---|---|
 | `OUTLOOK_URL` | `https://outlook.office.com` |
-| `OUTLOOK_BROWSER` | Windows: `msedge`; Linux: the first found of Chrome, Edge, Chromium. Accepts `msedge`, `chrome` or a path |
+| `OUTLOOK_BROWSER` | Windows: `msedge`; macOS: Edge, else Chrome; Linux: the first found of Chrome, Edge, Chromium. Accepts `msedge`, `chrome` or a path |
 | `OUTLOOK_HEADLESS` | `true`; `false` shows the browser while reading |
-| `OUTLOOK_STATE_DIR` | `%LOCALAPPDATA%\toolarium-outlook-mcp`, on Linux `~/.local/share/toolarium-outlook-mcp` |
+| `OUTLOOK_STATE_DIR` | `%LOCALAPPDATA%\toolarium-outlook-mcp`, on Linux and macOS `~/.local/share/toolarium-outlook-mcp` |
 | `OUTLOOK_OWNER_NAME`, `OUTLOOK_OWNER_EMAIL` | read from Outlook |
 | `OUTLOOK_DEBUG` | `false`; `true` writes what the server does to stderr, e.g. blocked requests and timings, never content |
 

@@ -30,8 +30,18 @@ fi
 
 set -euo pipefail
 
+# The path of a file with its symbolic links resolved; readlink -f is missing before macOS 12.3
+resolve() {
+    local file="$1" link
+    while [ -L "$file" ]; do
+        link="$(readlink "$file")"
+        case "$link" in /*) file="$link" ;; *) file="$(dirname "$file")/$link" ;; esac
+    done
+    echo "$(cd "$(dirname "$file")" && pwd)/$(basename "$file")"
+}
+
 # Resolve symbolic links, so that the script can be linked into e.g. ~/bin
-SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT="$(resolve "${BASH_SOURCE[0]}")"
 PROJECT_PATH="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
 
 if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'parseInt(process.versions.node, 10)')" -lt 20 ]; then
