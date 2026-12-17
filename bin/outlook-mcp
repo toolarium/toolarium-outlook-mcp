@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+###############################################################################
+#
+# outlook-mcp
+#
+# Copyright by toolarium, all rights reserved.
+#
+# This file is part of the toolarium outlook-mcp.
+#
+# The outlook-mcp is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# The outlook-mcp is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with toolarium-outlook-mcp. If not, see <http://www.gnu.org/licenses/>.
+#
+###############################################################################
+
+# Take node from toolarium common-build if it is not in the path. Its output must not
+# reach stdout, which belongs to the protocol in server mode.
+if ! command -v node >/dev/null 2>&1 && command -v cb >/dev/null 2>&1; then
+    source "$(command -v cb)" --setenv >/dev/null 2>&1
+fi
+
+set -euo pipefail
+
+# Resolve symbolic links, so that the script can be linked into e.g. ~/bin
+SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+PROJECT_PATH="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
+
+if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'parseInt(process.versions.node, 10)')" -lt 20 ]; then
+    echo ".: ERROR: Node.js 20 or newer is required, e.g. by running: source cb --setenv" >&2
+    exit 1
+fi
+if [ ! -d "$PROJECT_PATH/node_modules" ]; then
+    echo ".: ERROR: Dependencies are missing. Please run: (cd \"$PROJECT_PATH\" && npm install)" >&2
+    exit 1
+fi
+
+exec node "$PROJECT_PATH/src/index.js" "$@"

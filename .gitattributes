@@ -1,0 +1,5 @@
+# Must keep their line endings, whatever the system of the checkout. Batch files are stored with
+# CRLF, so that bin/install.bat also works when downloaded on its own.
+bin/outlook-mcp text eol=lf
+*.sh text eol=lf
+*.bat -text

@@ -1,0 +1,43 @@
+{
+  "name": "toolarium-outlook-mcp",
+  "version": "0.8.0",
+  "description": "MCP server for Outlook on the web: reads mails and calendar, prepares mails, replies and calendar entries",
+  "license": "GPL-3.0-or-later",
+  "author": "toolarium",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/toolarium/toolarium-outlook-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "outlook",
+    "calendar",
+    "mail",
+    "playwright"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "outlook-mcp": "src/index.js"
+  },
+  "exports": "./src/api.js",
+  "files": [
+    "bin",
+    "src",
+    "CHANGELOG.md",
+    "VERSION"
+  ],
+  "scripts": {
+    "start": "node src/index.js",
+    "login": "node src/index.js login",
+    "diagnose": "node src/index.js diagnose",
+    "test": "node --test test/unit.test.js test/session.test.js test/draft.test.js test/server.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "playwright-core": "^1.66.0",
+    "zod": "^4.6.7"
+  }
+}
