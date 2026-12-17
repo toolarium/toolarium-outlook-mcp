@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { renderBody } from './body.js';
-import { isWriteRequest } from './guard.js';
+import { graphQLOperations, isWriteRequest } from './guard.js';
 import { debug, where } from './log.js';
 
 const OUTLOOK_HOSTS = ['outlook.office.com', 'outlook.office365.com', 'outlook.cloud.microsoft', 'outlook.live.com'];
@@ -260,7 +260,10 @@ export class Session {
     } catch {
       write = true; // when in doubt, block
     }
-    if (write) debug('blocked', request.method(), where(request.url()));
+    if (write) {
+      const graphql = /graphql|\/gql/i.test(request.url()) ? ` operations=${graphQLOperations(request.postData())}` : '';
+      debug('blocked', request.method(), where(request.url()) + graphql);
+    }
     await (write ? route.abort('blockedbyclient') : route.continue()).catch(() => {});
   }
 

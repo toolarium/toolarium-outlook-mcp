@@ -78,4 +78,15 @@ function isBatchRead(body) {
   return requests.length > 0 && requests.every((r) => String(r?.method).toUpperCase() === 'GET');
 }
 
+/** Names of the GraphQL operations of a request, for debug output: names from code, not content. */
+export function graphQLOperations(body) {
+  try {
+    const request = JSON.parse(body || '');
+    return (Array.isArray(request) ? request : [request])
+      .map((op) => (typeof op?.operationName === 'string' && /^\w{1,60}$/.test(op.operationName) ? op.operationName : '?')).join(',');
+  } catch {
+    return '?';
+  }
+}
+
 const stripComments = (query) => query.replace(/#[^\n]*/g, '');
