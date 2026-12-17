@@ -38,9 +38,9 @@ OUTLOOK_MCP_ARCHIVE_URL selects another archive, e.g. of a tag.
 
 Overview of the available OPTIONs:
  -h, --help           Show this help message.
- --read-only          Claude can only read, not prepare mails or calendar entries.
+ --read-only          The assistant can only read, not prepare mails or calendar entries.
  --no-login           Do not sign in to Outlook.
- --no-register        Do not register the server in Claude Code.
+ --no-register        Do not register the server with "claude mcp add", e.g. for another MCP client.
 EOF
 }
 
@@ -111,18 +111,18 @@ main() {
 
     if [ "$register" = true ]; then
         if ! command -v claude >/dev/null 2>&1; then
-            fail "Claude Code not found. After installing it, run: $project/bin/install.sh --no-login"
+            fail "The command claude was not found. Install it and run: $project/bin/install.sh --no-login, or use --no-register for another MCP client."
         fi
-        echo ".: Register the server in Claude Code..."
+        echo ".: Register the server with claude mcp add..."
         local current
         if current="$(claude mcp get outlook 2>/dev/null)"; then
-            [[ "$current" == *outlook-mcp* ]] || fail "Claude Code already has another server named \"outlook\". Remove it first: claude mcp remove outlook"
+            [[ "$current" == *outlook-mcp* ]] || fail "Another server named \"outlook\" is registered. Remove it first: claude mcp remove outlook"
             claude mcp remove outlook --scope user
         fi
         claude mcp add outlook --scope user -- "$server" "${server_args[@]}"
     fi
 
-    echo ".: Done. Restart Claude Code and check with /mcp that \"outlook\" is connected."
+    echo ".: Done. Restart your MCP client and check that \"outlook\" is connected."
 }
 
 set -euo pipefail

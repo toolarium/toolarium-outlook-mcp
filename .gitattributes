@@ -1,3 +1,6 @@
+# Text files have LF on every system, so that git neither converts them nor warns about it
+* text=auto eol=lf
+
 # Must keep their line endings, whatever the system of the checkout. Batch files are stored with
 # CRLF, so that bin/install.bat also works when downloaded on its own.
 bin/outlook-mcp text eol=lf

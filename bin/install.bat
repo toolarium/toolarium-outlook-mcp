@@ -61,9 +61,9 @@ echo OUTLOOK_MCP_ARCHIVE_URL selects another archive, e.g. of a tag.
 echo.
 echo Overview of the available OPTIONs:
 echo  -h, --help           Show this help message.
-echo  --read-only          Claude can only read, not prepare mails or calendar entries.
+echo  --read-only          The assistant can only read, not prepare mails or calendar entries.
 echo  --no-login           Do not sign in to Outlook.
-echo  --no-register        Do not register the server in Claude Code.
+echo  --no-register        Do not register the server with "claude mcp add", e.g. for another MCP client.
 exit /b 0
 
 
@@ -115,7 +115,7 @@ if errorlevel 1 (
 del "%DOWNLOAD_PATH%\project.tar.gz"
 if exist "%PROJECT_PATH%" rmdir /s /q "%PROJECT_PATH%"
 if exist "%PROJECT_PATH%" (
-	echo .: ERROR: %PROJECT_PATH% could not be replaced. Quit Claude Code and try again.>&2
+	echo .: ERROR: %PROJECT_PATH% could not be replaced. Quit your MCP client and try again.>&2
 	exit /b 1
 )
 move "%DOWNLOAD_PATH%" "%PROJECT_PATH%" >nul || exit /b 1
@@ -147,15 +147,15 @@ if errorlevel 1 echo .: WARNING: Not signed in. Repeat it with: "%SERVER%" login
 if "%REGISTER%"=="false" goto DONE
 where claude >nul 2>nul
 if errorlevel 1 (
-	echo .: ERROR: Claude Code not found. After installing it, run: "%PROJECT_PATH%\bin\install.bat" --no-login>&2
+	echo .: ERROR: The command claude was not found. Install it and run: "%PROJECT_PATH%\bin\install.bat" --no-login, or use --no-register for another MCP client.>&2
 	exit /b 1
 )
-echo .: Register the server in Claude Code...
+echo .: Register the server with claude mcp add...
 call claude mcp get outlook >nul 2>nul
 if errorlevel 1 goto ADD
 call claude mcp get outlook 2>nul | findstr /c:"outlook-mcp" >nul
 if errorlevel 1 (
-	echo .: ERROR: Claude Code already has another server named "outlook". Remove it first: claude mcp remove outlook>&2
+	echo .: ERROR: Another server named "outlook" is registered. Remove it first: claude mcp remove outlook>&2
 	exit /b 1
 )
 call claude mcp remove outlook --scope user
@@ -169,5 +169,5 @@ if errorlevel 1 exit /b 1
 :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
 :DONE
 :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
-echo .: Done. Restart Claude Code and check with /mcp that "outlook" is connected.
+echo .: Done. Restart your MCP client and check that "outlook" is connected.
 exit /b 0
