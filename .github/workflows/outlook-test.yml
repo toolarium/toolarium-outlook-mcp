@@ -1,0 +1,65 @@
+name: Outlook MCP Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+# Cancel in-progress runs when a new commit is pushed to the same branch/PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+
+  #######################################################################
+  # Linux - tests against the fake Outlook, with Google Chrome
+  #######################################################################
+  outlook-test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-fund --no-audit
+
+      - name: npm test
+        env:
+          OUTLOOK_BROWSER: chrome
+        run: npm test
+
+
+  #######################################################################
+  # Windows - tests against the fake Outlook, with Microsoft Edge
+  #######################################################################
+  outlook-test-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-fund --no-audit
+
+      - name: npm test
+        env:
+          OUTLOOK_BROWSER: msedge
+        run: npm test

@@ -26,9 +26,10 @@ import { graphQLOperations, isWriteRequest } from './guard.js';
 import { debug, where } from './log.js';
 
 const OUTLOOK_HOSTS = ['outlook.office.com', 'outlook.office365.com', 'outlook.cloud.microsoft', 'outlook.live.com'];
-// Chromium marks a profile in use with these files (Linux and macOS, Windows), and says so when it hands over
+// Chromium marks a profile in use with these files (Linux and macOS, Windows), and says so when it hands over;
+// on Windows it often just exits with code 21 while an earlier browser on the profile is still shutting down
 const LOCK_FILES = ['SingletonLock', 'lockfile'];
-const PROFILE_IN_USE = /ProcessSingleton|SingletonLock|existing browser session|profile.{0,40}in use/i;
+const PROFILE_IN_USE = /ProcessSingleton|SingletonLock|existing browser session|profile.{0,40}in use|exitCode=21\b/i;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const firstLine = (error) => error.message.split('\n')[0];
 
@@ -190,7 +191,7 @@ export class Session {
           acceptDownloads: false,
         });
       } catch (error) {
-        if (!PROFILE_IN_USE.test(error.message) && !profileLocked(profile)) {
+        if (!profileInUse(error.message) && !profileLocked(profile)) {
           throw new Error(`Could not start the browser "${browser}". Check that it is installed (see OUTLOOK_BROWSER). ${firstLine(error)}`);
         }
         debug('the browser profile is in use, waiting');
@@ -322,6 +323,7 @@ export class Session {
         throw new Error(this.crashed && this.crashed === this.page ? 'The browser page crashed. Try again.' : 'The browser window was closed.');
       }
       const url = this.page.url();
+      if (isBlank(url)) continue; // a slow page has not shown anything yet
       if (!this.isOutlook(url)) {
         awaySince ||= Date.now();
         if (Date.now() - awaySince > this.config.loginGraceMs) {
@@ -346,10 +348,19 @@ export class Session {
     return this.captures;
   }
 
+  /**
+   * Starts loading the address. A slow page is no failure: the wait loops of the callers
+   * give it their own time, and check what is there.
+   */
   async navigate(url, page = this.page) {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.config.timeoutMs }).catch((error) => {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: this.config.pageResponseMs }).catch((error) => {
       // redirects during sign-in interrupt the navigation; the wait loop deals with that
-      if (!/interrupted|ERR_ABORTED/i.test(error.message)) throw new Error(`Cannot open Outlook: ${firstLine(error)}`);
+      if (/interrupted|ERR_ABORTED/i.test(error.message)) return;
+      if (error.name === 'TimeoutError' || /Timeout \d+ms exceeded/i.test(error.message)) {
+        debug('the page loads slowly, waiting on');
+        return;
+      }
+      throw new Error(`Cannot open Outlook: ${firstLine(error)}`);
     });
   }
 
@@ -421,14 +432,30 @@ export class Session {
   }
 
   /**
+   * Makes the browser visible, restarting it if it runs hidden. Reading then happens in a tab of
+   * that window too, so a call that reads before it opens a draft starts the browser only once.
+   */
+  async openForUser() {
+    if (this.context && this.forUser) return;
+    await this.close();
+    await this.open({ forUser: true });
+    this.closeAfterDrafts = true;
+  }
+
+  /** Closes a browser started for a draft, after the call, if no draft window came of it. */
+  releaseUserBrowser() {
+    if (this.closeAfterDrafts && !this.drafts.size) this.closeLater();
+  }
+
+  /**
    * Opens a visible window, lets `fill` prepare it and leaves it to the user.
    * The only click ever made in it is the one on "Reply"; nothing presses keys.
    */
   async userWindow(target, fill) {
-    if (!this.context || !this.forUser) {
-      await this.close();
-      await this.open({ forUser: true });
-      this.closeAfterDrafts = true;
+    await this.openForUser();
+    // the reading tab is in the same window, but cannot save or send: show nothing there to work in
+    if (this.page && !this.page.isClosed() && !isBlank(this.page.url())) {
+      await this.page.goto('about:blank', { timeout: 5_000 }).catch(() => {});
     }
     const page = this.addDraft(await this.context.newPage());
     debug('opened a draft window', where(this.origin + target));
@@ -447,10 +474,11 @@ export class Session {
   /** Returns which parts of the new mail or calendar entry could be confirmed on the page. */
   openDraft(target, { subject, body }) {
     return this.userWindow(target, async (page) => {
-      const ready = await this.waitFor(page, target, () => this.evaluate(page, editBody, null));
+      const ready = await this.waitFor(page, target, () => this.evaluate(page, hasEditor, null));
+      const filled = !body ? { bodyFilled: true } : await this.fillBody(page, body, subject, ready);
       return {
         subjectFilled: ready && await this.poll(() => this.evaluate(page, hasFieldValue, subject), 5_000),
-        bodyFilled: !body || (ready && await this.fillBody(page, body)),
+        ...filled,
       };
     });
   }
@@ -459,22 +487,40 @@ export class Session {
    * Opens a mail and its reply form. If that is not safely possible, the mail stays open
    * for the user to continue by hand.
    */
-  openReply({ id, subject, recipient, replyAll, body }) {
+  openReply({ id, conversationId, subject, recipient, replyAll, body }) {
     const target = `/mail/id/${encodeURIComponent(id)}`;
     const result = { replyOpened: false, recipientShown: false, bodyFilled: false };
+    // Outlook may show the conversation instead, and put its id into the address
+    const ids = [id, conversationId].filter(Boolean);
     return this.userWindow(target, async (page) => {
       const button = replyButton(page, replyAll);
+      const seen = { address: false, subject: false, button: false };
       // Outlook falls back to another mail if it does not find this one, so check what is open
-      const ready = await this.waitFor(page, target, async () =>
-        safeDecode(page.url()).includes(id) && await this.evaluate(page, showsText, subject) && await button.isVisible());
+      const ready = await this.waitFor(page, target, async () => {
+        seen.address = showsId(page.url(), ids);
+        seen.subject = seen.address && await this.evaluate(page, showsText, subject);
+        seen.button = seen.subject && await button.isVisible();
+        return seen.button;
+      });
+      if (!ready) {
+        debug(`the mail did not show up as expected: address ${seen.address}, subject ${seen.subject}, reply button ${seen.button}`);
+        return result;
+      }
+      // then the reply may answer another mail of the conversation: the user must check
+      result.conversationShown = !showsId(page.url(), [id]);
       // an open form would be an earlier draft of the user
-      if (!ready || await this.evaluate(page, editBody, null)) return result;
+      if (await this.evaluate(page, hasEditor, null)) {
+        debug('the mail already has an open form');
+        return result;
+      }
       await button.click();
-      result.replyOpened = await this.poll(() => this.evaluate(page, editBody, null), 15_000);
-      if (!result.replyOpened) return result;
+      result.replyOpened = await this.poll(() => this.evaluate(page, hasEditor, null), 15_000);
+      if (!result.replyOpened) {
+        debug('no reply form showed up');
+        return result;
+      }
       result.recipientShown = await this.poll(() => this.evaluate(page, hasRecipient, recipient), 5_000);
-      result.bodyFilled = await this.fillBody(page, body);
-      return result;
+      return { ...result, ...await this.fillBody(page, body, subject, true) };
     });
   }
 
@@ -487,6 +533,7 @@ export class Session {
       await sleep(200);
       if (page.isClosed()) return false;
       const url = page.url();
+      if (isBlank(url)) continue; // a slow page has not shown anything yet
       if (!this.isOutlook(url)) {
         awaySince ||= Date.now();
         if (Date.now() - awaySince > this.config.loginGraceMs) throw new LoginRequiredError();
@@ -509,18 +556,49 @@ export class Session {
     return false;
   }
 
-  /** Outlook may still rebuild the form while loading, so check that the text stays. */
-  async fillBody(page, body) {
+  /**
+   * Puts the text into the body of the form, at most once.
+   * - Outlook may still rebuild the form while loading, so the text is checked after a while.
+   * - Outlook moves the focus to the recipients, so the text goes in only while the body has it.
+   * - Outlook formats while it takes the text over (bullets, quotes, links), so the check
+   *   compares letters and digits only.
+   * - The text may already be on the page by chance (in the quoted mail or the signature), so
+   *   what counts is that it shows up once more than before.
+   * Only an insertion that was refused for want of the focus is tried again: once the text may
+   * have gone in, it is never inserted a second time.
+   * Returns bodyFilled, and bodyUnsure or bodyElsewhere if the user must look at the form.
+   */
+  async fillBody(page, body, subject, ready = true) {
+    const result = { bodyFilled: false, bodyUnsure: false, bodyElsewhere: false };
+    if (!ready) return result;
     const { text, html } = renderBody(body);
-    const check = { check: text, table: !!html };
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const check = { text, subject };
+    const state = () => this.evaluate(page, formState, check).catch(() => null);
+    for (let attempt = 0; attempt < 3 && !this.stopping; attempt++) {
       await sleep(this.config.quietMs);
-      if (attempt && await this.evaluate(page, editBody, check)) return true;
-      await this.evaluate(page, editBody, { insert: text, html });
-      await sleep(this.config.quietMs);
-      if (await this.evaluate(page, editBody, check)) return true;
+      const before = await state();
+      if (!before) continue; // no form at the moment
+      const inserted = await this.evaluate(page, insertBody, { text, html }).catch(() => null);
+      if (inserted === false) {
+        debug('the body of the form did not take the focus, text not inserted');
+        continue;
+      }
+      // from here on the text may be in: look a few times, as Outlook may take it over late
+      let after = null;
+      for (let look = 0; look < 3; look++) {
+        await sleep(this.config.quietMs);
+        after = await state() || after;
+        if (!after) continue;
+        const inBody = after.inBody > before.inBody && (!html || after.table);
+        const elsewhere = after.elsewhere > before.elsewhere;
+        if (inBody || elsewhere) return { ...result, bodyFilled: inBody, bodyElsewhere: elsewhere };
+      }
+      const changed = !after || after.size !== before.size;
+      if (changed) debug('the body of the form changed, but the text was not recognised');
+      else debug('the body of the form did not change');
+      return { ...result, bodyUnsure: changed };
     }
-    return false;
+    return result;
   }
 
   forget() {
@@ -536,6 +614,13 @@ export class Session {
     if (context) debug('closing the browser');
     if (context) await withTimeout(context.close(), 10_000, new Error('close')).catch(() => {});
   }
+}
+
+const isBlank = (url) => !url || url === 'about:blank';
+
+/** Whether a failed browser start means that an earlier browser still holds the profile. */
+export function profileInUse(message) {
+  return PROFILE_IN_USE.test(message);
 }
 
 function pageOf(request) {
@@ -593,32 +678,68 @@ function hasRecipient(recipient) {
     .some((e) => [name, address].some((part) => part && e.innerText.toLowerCase().includes(part.toLowerCase())));
 }
 
-/** Finds the text area of the form (the largest editable element), and fills or checks it. */
-function editBody(task) {
+/**
+ * The text area of the form: the largest editable element. The recipient fields are editable
+ * too, but small. The same lookup is repeated in each of the next functions, as each runs alone.
+ */
+function hasEditor() {
   const area = (e) => e.clientWidth * e.clientHeight;
   const editor = [...document.querySelectorAll('[contenteditable="true"]')].sort((a, b) => area(b) - area(a))[0];
-  if (!editor || area(editor) < 20_000) return false; // the recipient fields are editable too, but small
-  const squeeze = (s) => s.replace(/\s+/g, '');
-  if (task?.check) {
-    return squeeze(editor.innerText).includes(squeeze(task.check)) && (!task.table || !!editor.querySelector('table'));
+  return !!editor && area(editor) >= 20_000;
+}
+
+/**
+ * How often the text is in the body, and elsewhere in the form (a recipient field, which took
+ * the focus). Compares letters and digits only, as the editor formats the text it takes over.
+ */
+function formState({ text, subject }) {
+  const area = (e) => e.clientWidth * e.clientHeight;
+  const editables = [...document.querySelectorAll('[contenteditable="true"]')].sort((a, b) => area(b) - area(a));
+  const editor = editables[0];
+  if (!editor || area(editor) < 20_000) return null;
+  const loose = (s) => (s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const needle = loose(text);
+  const count = (s) => (needle ? loose(s).split(needle).length - 1 : 0);
+  const others = [
+    ...editables.slice(1).filter((e) => !editor.contains(e)).map((e) => e.innerText),
+    ...[...document.querySelectorAll('input, textarea')].filter((e) => e.value !== subject).map((e) => e.value),
+  ];
+  return {
+    inBody: count(editor.innerText),
+    // a short text such as "ok" also turns up when Outlook completes an address
+    elsewhere: needle.length >= 8 ? others.reduce((sum, s) => sum + count(s), 0) : 0,
+    table: !!editor.querySelector('table'),
+    size: editor.innerText.length,
+  };
+}
+
+/**
+ * Inserts the text at the start of the body, above the signature, but only if the body has the
+ * focus then: otherwise it would land where the focus is. Returns whether it was inserted.
+ */
+function insertBody({ text, html }) {
+  const area = (e) => e.clientWidth * e.clientHeight;
+  const editor = [...document.querySelectorAll('[contenteditable="true"]')].sort((a, b) => area(b) - area(a))[0];
+  if (!editor || area(editor) < 20_000) return false;
+  editor.focus();
+  const selection = getSelection();
+  selection.collapse(editor, 0);
+  const active = document.activeElement;
+  const focused = !!active && (active === editor || editor.contains(active) || (active.isContentEditable && active.contains(editor)));
+  if (!focused || !editor.contains(selection.anchorNode)) return false;
+  if (html) {
+    // let Outlook's editor take it over like a pasted table; a plain editor ignores the event
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', html);
+    clipboardData.setData('text/plain', text);
+    const ignored = editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    if (ignored) document.execCommand('insertHTML', false, html);
+    return true;
   }
-  if (task?.insert) {
-    editor.focus();
-    getSelection().collapse(editor, 0); // above the signature
-    if (task.html) {
-      // let Outlook's editor take it over like a pasted table; a plain editor ignores the event
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/html', task.html);
-      clipboardData.setData('text/plain', task.insert);
-      const ignored = editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-      if (ignored) document.execCommand('insertHTML', false, task.html);
-      return true;
-    }
-    task.insert.split(/\r?\n/).forEach((line, i) => {
-      if (i) document.execCommand('insertLineBreak');
-      if (line) document.execCommand('insertText', false, line);
-    });
-  }
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (i) document.execCommand('insertLineBreak');
+    if (line) document.execCommand('insertText', false, line);
+  });
   return true;
 }
 
@@ -632,4 +753,10 @@ function parseRequest(header, body) {
 
 function safeDecode(value) {
   try { return decodeURIComponent(value); } catch { return value; }
+}
+
+/** Whether the address names one of the ids, encoded or not. */
+export function showsId(url, ids) {
+  const decoded = safeDecode(url);
+  return ids.some((id) => decoded.includes(id) || url.includes(encodeURIComponent(id)));
 }

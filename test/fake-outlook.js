@@ -89,6 +89,8 @@ const [, module, a, b] = location.pathname.split('/');
   } else if (a === 'id') {
     call('MarkAsRead', { id: decodeURIComponent(b) }).catch(() => {});
     const { Nodes: [item] } = await call('GetConversationItems', { id: decodeURIComponent(b) });
+    // like the real site in conversation view: the address names the conversation, not the mail
+    if (window.conversationUrl && item) history.replaceState(null, '', '/mail/inbox/id/' + encodeURIComponent(item.ConversationId.Id));
     document.getElementById('subject').textContent = item ? item.Subject : 'Another mail';
     document.querySelectorAll('button').forEach((button) => button.onclick = () => {
       document.getElementById('form').innerHTML = '<div id="to" contenteditable="true" style="width:300px;height:20px">Ann Client' + (button.textContent === 'Reply all' ? '; Internal' : '') +
@@ -122,12 +124,24 @@ const q = new URLSearchParams(location.search);
 document.getElementById('subject').value = q.get('subject');
 document.getElementById('to').textContent = q.get('to') || '';
 setTimeout(() => { document.getElementById('body').innerHTML = '<div>My signature</div>'; }, 300);
+// like the real site: the recipients take the focus back, and the editor formats what it gets
+let steal = STEAL_FOCUS;
+document.getElementById('body').addEventListener('focus', () => { if (steal-- > 0) document.getElementById('to').focus(); });
+if (AUTOFORMAT) {
+  document.getElementById('body').addEventListener('input', (event) => {
+    const walker = document.createTreeWalker(event.target, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) if (node.data.includes('"')) node.data = node.data.replace(/"/g, '\\u201C');
+  });
+}
 document.getElementById('send').onclick = () => post('SendItem');
 post('GetItem'); post('CreateItem'); // Outlook saves drafts by itself
 </script>`;
 
 export async function startFakeOutlook() {
-  const state = { loggedIn: true, threads: false, replyLabel: 'Antworten', seen: [] };
+  const state = {
+    loggedIn: true, threads: false, replyLabel: 'Antworten', seen: [],
+    stealFocus: 0, autoformat: false, conversationUrl: false, slowPageMs: 0,
+  };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const json = (value) => res.setHeader('content-type', 'application/json; charset=utf-8').end(JSON.stringify(value));
@@ -168,8 +182,12 @@ export async function startFakeOutlook() {
       const pages = { [INBOX]: [[allMails.at(-1)]], [DRAFTS]: [drafts] }[folder] || sentPages;
       return json({ Items: pages[body.Offset] || [], IncludesLastItemInRange: body.Offset >= pages.length - 1 });
     }
-    if (url.pathname.includes('/deeplink/compose')) return res.setHeader('content-type', 'text/html').end(form);
-    return res.setHeader('content-type', 'text/html').end(page.replace('REPLYLABEL', state.replyLabel).replace('<script>', `<script>window.threads=${state.threads};`));
+    if (url.pathname.includes('/deeplink/compose')) {
+      return res.setHeader('content-type', 'text/html').end(form.replace('STEAL_FOCUS', state.stealFocus).replace('AUTOFORMAT', state.autoformat));
+    }
+    const html = page.replace('REPLYLABEL', state.replyLabel)
+      .replace('<script>', `<script>window.threads=${state.threads};window.conversationUrl=${state.conversationUrl};`);
+    setTimeout(() => res.setHeader('content-type', 'text/html').end(html), state.slowPageMs);
   });
   await new Promise((resolve) => server.listen(0, resolve));
   return { state, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close(); } };

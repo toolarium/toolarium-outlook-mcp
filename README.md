@@ -42,7 +42,7 @@ The assistant never sends anything: it fills in the form, **you check it and cli
 4. Restart your MCP client and check that `outlook` is connected.
 5. Ask, for example: "What is on my calendar this week?"
 
-To update, run the same line again.
+To update, see [Update](#update).
 
 ### Requirements
 
@@ -92,6 +92,41 @@ Install with `--no-register` and configure this command in the client:
 
 Write out `<home>`, your home folder: clients start the command without a shell, which would expand `~`. Leave out
 `--allow-drafts` for read only.
+
+### Update
+
+An update replaces the program folder `app` only. The login is kept, so add `--no-login`. Quit your MCP client
+first, and give the same options as at the install, e.g. `--read-only`: the server is registered again with them.
+
+**To a released version** (recommended): pick the version on the
+[releases page](https://github.com/toolarium/toolarium-outlook-mcp/releases) and set its `.tgz` archive before the
+install line. For version `0.8.1`:
+
+Windows (cmd):
+
+```
+set OUTLOOK_MCP_ARCHIVE_URL=https://github.com/toolarium/toolarium-outlook-mcp/releases/download/v0.8.1/toolarium-outlook-mcp-v0.8.1.tgz
+set OUTLOOK_MCP_OPTIONS=--no-login
+powershell -c "irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex"
+```
+
+Linux and macOS:
+
+```
+curl -fsSL https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.sh \
+  | OUTLOOK_MCP_ARCHIVE_URL=https://github.com/toolarium/toolarium-outlook-mcp/releases/download/v0.8.1/toolarium-outlook-mcp-v0.8.1.tgz bash -s -- --no-login
+```
+
+For another version, replace `0.8.1` in both places of the address. An older version is installed the same way.
+
+**To the latest development state**: run the install line without `OUTLOOK_MCP_ARCHIVE_URL`. It installs the
+current `master` branch, which may contain unreleased changes.
+
+Then restart your MCP client. The installed version is in the file `VERSION` of the program folder. What changed
+from version to version is in [CHANGELOG.md](CHANGELOG.md).
+
+The scripts in the program folder (`app\bin\install.bat`, `app/bin/install.sh`) do not update: started there, they
+install that folder again, without downloading anything.
 
 ### Uninstall
 
@@ -193,8 +228,23 @@ without calls.
 ## Tests
 
 `npm test` runs the server with a headless browser against `test/fake-outlook.js`, an imitation of Outlook on the web.
+GitHub Actions runs them on every push to `master` and every pull request to it, on Linux with Chrome and on Windows
+with Edge.
 
 ## Versioning
 
 We use [SemVer](http://semver.org/) for versioning. For the versions available, see the
 [tags on this repository](https://github.com/toolarium/toolarium-outlook-mcp/tags).
+
+To release a new version, e.g. `0.8.2`:
+
+1. Start its entry on top of `CHANGELOG.md` and set the version, in the same commit, so that the tests stay green:
+   `bash .github/scripts/set-version.sh 0.8.2` (sets `VERSION`, `package.json` and `package-lock.json`).
+2. Push to `master`.
+3. Start the GitHub Action **Outlook MCP Release** on `master` with the version, first with **Dry run**, then without.
+
+The action checks that the tag does not exist yet and that the changelog starts with the version, runs the tests on
+Linux and Windows, tags `v<version>` and publishes a GitHub release with the changelog entry and the archives
+`toolarium-outlook-mcp-v<version>.tgz` and `.zip`. A version with a qualifier, e.g. `0.8.2-rc.1`, becomes a
+pre-release.
+How to install a released version is described in [Update](#update).

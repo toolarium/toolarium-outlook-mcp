@@ -30,7 +30,7 @@ import { loadConfig } from '../src/config.js';
 import { eventLink, mailLink } from '../src/draft.js';
 import { Outlook } from '../src/outlook.js';
 import { createServer } from '../src/server.js';
-import { Session } from '../src/session.js';
+import { Session, profileInUse, showsId } from '../src/session.js';
 import { startFakeOutlook } from './fake-outlook.js';
 
 const november = { from: '2026-11-01', to: '2026-11-30' };
@@ -143,6 +143,73 @@ test('a reply is opened by its exact button and filled in, not sent', async () =
   await session.close();
 });
 
+/** Text goes in once, into the body only, although the recipients take the focus and the editor formats it. */
+test('the text lands once, in the body only', async () => {
+  const { call } = await connect({ allowDrafts: true });
+  fake.state.stealFocus = 1;
+  fake.state.autoformat = true;
+  const r = await call('draft_mail', { to: ['ann@client.example'], subject: 'Quotes', body: 'Say "hello there" to Ann\nBye' });
+  fake.state.stealFocus = 0;
+  fake.state.autoformat = false;
+  assert.deepEqual(r.problems, []);
+  const [draft] = session.drafts;
+  assert.equal(await draft.locator('#to').innerText(), 'ann@client.example');
+  const text = await draft.locator('#body').innerText();
+  assert.equal(text.split('hello there').length - 1, 1, 'inserted once');
+  assert.match(text, /^Say \u201Chello there\u201C to Ann\s+Bye\s*My signature/);
+  await session.close();
+});
+
+/** If the body never gets the focus, the text is not typed anywhere else. */
+test('without the focus in the body, nothing is inserted', async () => {
+  const { call } = await connect({ allowDrafts: true });
+  fake.state.stealFocus = 99;
+  const r = await call('draft_mail', { to: ['ann@client.example'], subject: 'Focus', body: 'Some longer text' });
+  fake.state.stealFocus = 0;
+  assert.deepEqual(r.problems, ['The text could not be inserted. Show it to the user for copying.']);
+  const [draft] = session.drafts;
+  assert.equal(await draft.locator('#to').innerText(), 'ann@client.example');
+  assert.doesNotMatch(await draft.locator('#body').innerText(), /longer/);
+  await session.close();
+});
+
+/** Text that is on the page anyway, e.g. in the signature, does not count as inserted. */
+test('text that is there by chance is not taken for inserted', async () => {
+  const { call } = await connect({ allowDrafts: true });
+  fake.state.stealFocus = 99;
+  const r = await call('draft_mail', { subject: 'Chance', body: 'signature' });
+  fake.state.stealFocus = 0;
+  assert.deepEqual(r.problems, ['The text could not be inserted. Show it to the user for copying.']);
+  await session.close();
+});
+
+test('a browser that still holds the profile is recognised', () => {
+  assert.ok(profileInUse('browserType.launchPersistentContext: Target page, context or browser has been closed\n<process did exit: exitCode=21, signal=null>'));
+  assert.ok(!profileInUse('browserType.launchPersistentContext: Executable doesn\'t exist at C:\\x\\msedge.exe'));
+});
+
+/** Outlook may put the conversation id into the address instead of the mail id. */
+test('a reply opens when the address names the conversation', async () => {
+  const { call } = await connect({ allowDrafts: true });
+  fake.state.conversationUrl = true;
+  const r = await call('draft_reply', { id: 'in1', body: 'Thanks\nBye' });
+  fake.state.conversationUrl = false;
+  assert.match(r.status, /reply is open/);
+  // the open mail may be another one of the conversation, so the user is told to check
+  assert.equal(r.problems.length, 1);
+  assert.match(r.problems[0], /another mail of it/);
+  const [draft] = session.drafts;
+  assert.match(new URL(draft.url()).pathname, /conv-1/);
+  assert.match(await draft.locator('#body').innerText(), /^Thanks\s+Bye\s+My signature/);
+  await session.close();
+});
+
+test('ids are found in the address, encoded or not', () => {
+  assert.ok(showsId('https://x/mail/inbox/id/AAQk%2Fa%2Bb%3D', ['AAMk1', 'AAQk/a+b=']));
+  assert.ok(showsId('https://x/mail/id/m%2F1%2B%3D', ['m/1+=']));
+  assert.ok(!showsId('https://x/mail/inbox/id/other', ['m/1+=', 'conv-1']));
+});
+
 test('an unknown reply button or mail leads to no wrong reply', async () => {
   const { call } = await connect({ allowDrafts: true });
   fake.state.replyLabel = 'Svara';
@@ -152,6 +219,7 @@ test('an unknown reply button or mail leads to no wrong reply', async () => {
   assert.equal(await [...session.drafts][0].locator('#body').count(), 0);
   await session.close();
   assert.match((await call('draft_reply', { id: 'nope', body: 'Thanks' })).error, /not found/);
+  await until(() => !session.context); // the window opened to read the mail does not stay
 });
 
 test('calendar entry with attendees', async () => {

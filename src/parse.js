@@ -160,6 +160,7 @@ function toEvent(n) {
 function toMail(n) {
   return {
     id: n.ItemId.Id,
+    conversationId: str(n.ConversationId?.Id),
     folderId: str(n.ParentFolderId?.Id),
     subject: str(n.Subject),
     from: person(n.From) || person(n.Sender),

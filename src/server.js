@@ -112,13 +112,13 @@ function addDraftTools(tool, session, outlook) {
   const annotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
   // The recipients are listed, so that the user can check them before looking at the window
   const open = async (target, { subject, body }, recipients, check) => {
-    const { subjectFilled, bodyFilled } = await session.openDraft(target, { subject, body });
+    const { subjectFilled, ...filled } = await session.openDraft(target, { subject, body });
     return {
       status: 'The form is open in a browser window. Nothing has been sent.',
       recipients,
       problems: [
         ...(subjectFilled ? [] : ['Could not confirm that Outlook filled in the form. The user must check every field.']),
-        ...(bodyFilled ? [] : ['The text could not be inserted. Show it to the user for copying.']),
+        ...bodyProblems(filled),
       ],
       tellUser: check,
     };
@@ -132,10 +132,18 @@ function addDraftTools(tool, session, outlook) {
   tool('draft_reply', `Opens the reply to a mail, with your text above the original, in a visible browser window. This may mark the mail as read. ${DRAFT_RULE}`,
     { id: id.describe('Id from search_mail'), body: text(50_000).min(1).describe(BODY), reply_all: z.boolean().default(false) }, annotations,
     async (args) => {
-      const mail = await outlook.getMail(args.id);
+      // read the mail in the visible browser already, so that it is not restarted in between
+      await session.openForUser();
+      let mail;
+      try {
+        mail = await outlook.getMail(args.id);
+      } catch (error) {
+        session.releaseUserBrowser();
+        throw error;
+      }
       const recipient = outlook.replyRecipient(mail);
-      const { replyOpened, recipientShown, bodyFilled } = await session.openReply({
-        id: args.id, subject: mail.subject, recipient, replyAll: args.reply_all, body: args.body,
+      const { replyOpened, recipientShown, conversationShown, ...filled } = await session.openReply({
+        id: args.id, conversationId: mail.conversationId, subject: mail.subject, recipient, replyAll: args.reply_all, body: args.body,
       });
       if (!replyOpened) {
         return {
@@ -149,7 +157,8 @@ function addDraftTools(tool, session, outlook) {
         expectedRecipient: recipient,
         problems: [
           ...(recipientShown ? [] : ['Could not confirm the recipient. The user must check it before sending.']),
-          ...(bodyFilled ? [] : ['The text could not be inserted. Show it to the user for copying.']),
+          ...(conversationShown ? ['Outlook showed the whole conversation, so the reply may answer another mail of it. The user must check which mail is quoted below the reply.'] : []),
+          ...bodyProblems(filled),
         ],
         tellUser: 'Check recipients and text, then click Send or close the window. Outlook may keep the reply in the Drafts folder.',
       };
@@ -169,6 +178,13 @@ function addDraftTools(tool, session, outlook) {
       args.attendees.length
         ? `Show the user the attendees (${listOf({ Attendees: args.attendees })}). They check date, time and attendees in the window, then click Send. This mails an invitation to all attendees.`
         : 'Check date and time, then click Save.'));
+}
+
+/** What the user must know about the text of a draft. */
+function bodyProblems({ bodyFilled, bodyUnsure, bodyElsewhere }) {
+  if (bodyElsewhere) return ['The text showed up in another field of the form, e.g. a recipient. The user must check every field before sending.'];
+  if (bodyUnsure) return ['Could not confirm the text in the form. The user must check it; show it to the user for copying.'];
+  return bodyFilled ? [] : ['The text could not be inserted. Show it to the user for copying.'];
 }
 
 function period(from, to) {

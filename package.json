@@ -1,6 +1,6 @@
 {
   "name": "toolarium-outlook-mcp",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "MCP server for Outlook on the web: reads mails and calendar, prepares mails, replies and calendar entries",
   "license": "GPL-3.0-or-later",
   "author": "toolarium",

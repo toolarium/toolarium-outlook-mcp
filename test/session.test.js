@@ -138,6 +138,19 @@ test('after login, reading uses a tab of its own, and the user can work in the l
   await s.close();
 });
 
+/** A page that loads slower than the navigation timeout is waited for, not reported as failed. */
+test('a slow page is waited for', async () => {
+  const s = session({ pageResponseMs: 1_000 });
+  fake.state.slowPageMs = 4_000; // longer than navigation timeout and login grace together
+  try {
+    const captures = await s.visit('/mail/inbox', (c) => c.length > 1);
+    assert.ok(captures.length > 1, 'Outlook loaded its data');
+  } finally {
+    fake.state.slowPageMs = 0;
+    await s.close();
+  }
+});
+
 test('overlong inputs are refused', async () => {
   const s = session();
   const call = await connect(s);
