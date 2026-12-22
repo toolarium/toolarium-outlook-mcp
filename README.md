@@ -120,7 +120,29 @@ curl -fsSL https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/mas
 For another version, replace `0.8.1` in both places of the address. An older version is installed the same way.
 
 **To the latest development state**: run the install line without `OUTLOOK_MCP_ARCHIVE_URL`. It installs the
-current `master` branch, which may contain unreleased changes.
+current `master` branch on GitHub, which may contain unreleased changes.
+
+Windows (cmd):
+
+```
+set OUTLOOK_MCP_ARCHIVE_URL=
+set OUTLOOK_MCP_OPTIONS=--no-login
+powershell -c "irm https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.ps1 | iex"
+```
+
+Linux and macOS:
+
+```
+curl -fsSL https://raw.githubusercontent.com/toolarium/toolarium-outlook-mcp/master/bin/install.sh | bash -s -- --no-login
+```
+
+**From a checkout** (for development): install the checkout itself once. The server then runs from the checkout, and
+an update is `git pull` followed by a restart of your MCP client; if `package-lock.json` changed, run `npm ci` first.
+
+```
+bin\install.bat --no-login      (Windows)
+bin/install.sh --no-login       (Linux and macOS)
+```
 
 Then restart your MCP client. The installed version is in the file `VERSION` of the program folder. What changed
 from version to version is in [CHANGELOG.md](CHANGELOG.md).
